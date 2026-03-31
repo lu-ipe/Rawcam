@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RAW CAM">
+<meta name="theme-color" content="#000000">
+<title>RAW CAM</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, monospace;
+    color: #fff;
+  }
+
+  #app {
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #000;
+  }
+
+  #viewfinder {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #000;
+  }
+
+  /* HUD overlay */
+  #hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* Top bar */
+  #top-bar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding: env(safe-area-inset-top, 20px) 20px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent);
+    pointer-events: all;
+    z-index: 20;
+  }
+
+  #app-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    color: #fff;
+    opacity: 0.9;
+  }
+
+  #raw-badge {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: #000;
+    background: #fff;
+    padding: 3px 8px;
+    border-radius: 3px;
+  }
+
+  #flip-btn {
+    width: 36px; height: 36px;
+    border: 1.5px solid rgba(255,255,255,0.6);
+    border-radius: 50%;
+    background: rgba(0,0,0,0.3);
+    color: #fff;
+    font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    pointer-events: all;
+  }
+
+  /* Bottom controls */
+  #bottom-bar {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 20px 32px calc(env(safe-area-inset-bottom, 20px) + 20px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(to top, rgba(0,0,0,0.7), transparent);
+    pointer-events: all;
+    z-index: 20;
+  }
+
+  #gallery-thumb {
+    width: 52px; height: 52px;
+    border-radius: 8px;
+    border: 2px solid rgba(255,255,255,0.7);
+    background: #111;
+    overflow: hidden;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,0.3);
+    font-size: 11px;
+    text-align: center;
+    letter-spacing: 0.05em;
+  }
+
+  #gallery-thumb img {
+    width: 100%; height: 100%; object-fit: cover;
+  }
+
+  #shutter {
+    width: 72px; height: 72px;
+    border-radius: 50%;
+    border: 4px solid #fff;
+    background: transparent;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+    transition: transform 0.08s;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  #shutter:active { transform: scale(0.92); }
+
+  #shutter-inner {
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.08s;
+  }
+
+  #shutter:active #shutter-inner { transform: scale(0.88); }
+
+  #torch-btn {
+    width: 52px; height: 52px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.4);
+    background: rgba(0,0,0,0.3);
+    color: #fff;
+    font-size: 22px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+
+  #torch-btn.on {
+    background: rgba(255, 220, 0, 0.25);
+    border-color: rgba(255, 220, 0, 0.8);
+  }
+
+  /* Info strip */
+  #info-strip {
+    position: absolute;
+    bottom: calc(env(safe-area-inset-bottom, 20px) + 130px);
+    left: 0; right: 0;
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    pointer-events: none;
+    z-index: 15;
+  }
+
+  .info-chip {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: rgba(255,255,255,0.75);
+    background: rgba(0,0,0,0.45);
+    padding: 4px 10px;
+    border-radius: 20px;
+    border: 0.5px solid rgba(255,255,255,0.2);
+  }
+
+  /* Flash animation */
+  #flash-overlay {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    transition: opacity 0.05s;
+  }
+
+  #flash-overlay.active { opacity: 1; }
+
+  /* Status messages */
+  #status {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    z-index: 30;
+    pointer-events: none;
+  }
+
+  #status p {
+    font-size: 14px;
+    color: rgba(255,255,255,0.8);
+    letter-spacing: 0.05em;
+    margin-top: 8px;
+  }
+
+  /* Focus ring */
+  #focus-ring {
+    position: absolute;
+    width: 70px; height: 70px;
+    border: 1.5px solid rgba(255,230,0,0.9);
+    border-radius: 4px;
+    pointer-events: none;
+    display: none;
+    z-index: 15;
+    transform: translate(-50%, -50%);
+    animation: focus-pulse 0.4s ease-out;
+  }
+
+  @keyframes focus-pulse {
+    0% { transform: translate(-50%, -50%) scale(1.4); opacity: 0.5; }
+    100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  }
+
+  /* Grid lines */
+  #grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 8;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  #grid.visible { opacity: 1; }
+
+  #grid-toggle {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    color: rgba(255,255,255,0.6);
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.3);
+    border-radius: 4px;
+    padding: 4px 8px;
+    cursor: pointer;
+    pointer-events: all;
+  }
+
+  #grid-toggle.on { color: #fff; border-color: rgba(255,255,255,0.8); }
+
+  /* Permission screen */
+  #permission-screen {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px;
+    z-index: 100;
+    text-align: center;
+    gap: 20px;
+  }
+
+  #permission-screen h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.3em;
+    color: #fff;
+  }
+
+  #permission-screen p {
+    font-size: 14px;
+    color: rgba(255,255,255,0.55);
+    line-height: 1.7;
+    max-width: 280px;
+  }
+
+  #allow-btn {
+    margin-top: 10px;
+    padding: 14px 40px;
+    background: #fff;
+    color: #000;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    border: none;
+    border-radius: 40px;
+    cursor: pointer;
+  }
+
+  /* Install banner */
+  #install-banner {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: rgba(20,20,20,0.97);
+    border-top: 0.5px solid rgba(255,255,255,0.15);
+    padding: 16px 20px calc(env(safe-area-inset-bottom, 0px) + 16px);
+    z-index: 200;
+    display: none;
+  }
+
+  #install-banner.show { display: block; }
+
+  #install-banner p {
+    font-size: 13px;
+    color: rgba(255,255,255,0.75);
+    line-height: 1.6;
+    margin-bottom: 10px;
+  }
+
+  #install-banner strong { color: #fff; }
+
+  #dismiss-install {
+    font-size: 12px;
+    color: rgba(255,255,255,0.4);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    letter-spacing: 0.05em;
+    padding: 0;
+  }
+
+  canvas#hidden-canvas { display: none; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <video id="viewfinder" autoplay playsinline muted></video>
+
+  <!-- Grid lines SVG -->
+  <svg id="grid" viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+    <line x1="33.3" y1="0" x2="33.3" y2="100" stroke="rgba(255,255,255,0.25)" stroke-width="0.3"/>
+    <line x1="66.6" y1="0" x2="66.6" y2="100" stroke="rgba(255,255,255,0.25)" stroke-width="0.3"/>
+    <line x1="0" y1="33.3" x2="100" y2="33.3" stroke="rgba(255,255,255,0.25)" stroke-width="0.3"/>
+    <line x1="0" y1="66.6" x2="100" y2="66.6" stroke="rgba(255,255,255,0.25)" stroke-width="0.3"/>
+  </svg>
+
+  <div id="focus-ring"></div>
+  <div id="flash-overlay"></div>
+
+  <!-- Top bar -->
+  <div id="top-bar">
+    <div id="app-title">RAW CAM</div>
+    <button id="grid-toggle">GRID</button>
+    <div id="raw-badge">NO FILTER</div>
+    <button id="flip-btn">&#8635;</button>
+  </div>
+
+  <!-- Info strip -->
+  <div id="info-strip">
+    <span class="info-chip" id="res-chip">—</span>
+    <span class="info-chip" id="facing-chip">TRASEIRA</span>
+  </div>
+
+  <!-- Bottom bar -->
+  <div id="bottom-bar">
+    <div id="gallery-thumb">
+      <span>GALERIA</span>
+    </div>
+    <button id="shutter" aria-label="Tirar foto">
+      <div id="shutter-inner"></div>
+    </button>
+    <button id="torch-btn" aria-label="Flash" title="Flash">&#9728;</button>
+  </div>
+
+  <!-- Status overlay -->
+  <div id="status"></div>
+
+  <!-- Permission screen -->
+  <div id="permission-screen">
+    <h1>RAW CAM</h1>
+    <p>Câmera sem processamento automático.<br>Suas fotos, sem correção de cor do iPhone.</p>
+    <button id="allow-btn">PERMITIR CÂMERA</button>
+    <p style="font-size:12px; opacity:0.4; margin-top:4px;">Nenhum dado sai do seu aparelho.</p>
+  </div>
+
+  <!-- Install banner (shown on first open in browser) -->
+  <div id="install-banner">
+    <p>Para usar como app: toque em <strong>Compartilhar &#x2197;</strong> → <strong>"Adicionar à Tela de Início"</strong></p>
+    <button id="dismiss-install">DISPENSAR</button>
+  </div>
+
+</div>
+
+<canvas id="hidden-canvas"></canvas>
+
+<script>
+  const video = document.getElementById('viewfinder');
+  const canvas = document.getElementById('hidden-canvas');
+  const ctx = canvas.getContext('2d');
+  const permScreen = document.getElementById('permission-screen');
+  const allowBtn = document.getElementById('allow-btn');
+  const shutterBtn = document.getElementById('shutter');
+  const flipBtn = document.getElementById('flip-btn');
+  const torchBtn = document.getElementById('torch-btn');
+  const flashOverlay = document.getElementById('flash-overlay');
+  const focusRing = document.getElementById('focus-ring');
+  const galleryThumb = document.getElementById('gallery-thumb');
+  const resChip = document.getElementById('res-chip');
+  const facingChip = document.getElementById('facing-chip');
+  const grid = document.getElementById('grid');
+  const gridToggle = document.getElementById('grid-toggle');
+  const installBanner = document.getElementById('install-banner');
+  const dismissInstall = document.getElementById('dismiss-install');
+
+  let stream = null;
+  let facingMode = 'environment';
+  let torchOn = false;
+  let lastPhoto = null;
+  let gridVisible = false;
+
+  // Show install banner if not standalone
+  if (!window.navigator.standalone) {
+    setTimeout(() => installBanner.classList.add('show'), 2000);
+  }
+  dismissInstall.addEventListener('click', () => installBanner.classList.remove('show'));
+
+  // Constraints tuned to bypass iPhone auto-processing as much as possible
+  function getConstraints() {
+    return {
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: 4032 },
+        height: { ideal: 3024 },
+        // Key settings to reduce auto-processing:
+        whiteBalanceMode: 'manual',
+        exposureMode: 'manual',
+        focusMode: 'manual',
+        // Disable sharpening/tone adjustments where supported
+        advanced: [
+          { sharpness: 0 },
+          { noiseReductionMode: 'off' },
+          { torch: false }
+        ]
+      },
+      audio: false
+    };
+  }
+
+  async function startCamera() {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+    }
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(getConstraints());
+    } catch (e) {
+      // Fallback: simpler constraints
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode } },
+        audio: false
+      });
+    }
+
+    video.srcObject = stream;
+    await video.play();
+
+    // Try to apply ImageCapture settings for less processing
+    const track = stream.getVideoTracks()[0];
+    const settings = track.getSettings();
+    resChip.textContent = settings.width ? `${settings.width}×${settings.height}` : 'MÁXIMA';
+    facingChip.textContent = facingMode === 'environment' ? 'TRASEIRA' : 'FRONTAL';
+
+    // Try to disable torch if was on
+    torchOn = false;
+    torchBtn.classList.remove('on');
+
+    // Try disabling as many auto-corrections as possible
+    if (track.applyConstraints) {
+      try {
+        await track.applyConstraints({
+          advanced: [
+            { whiteBalanceMode: 'manual' },
+            { exposureMode: 'manual' },
+            { sharpness: 0 }
+          ]
+        });
+      } catch (_) {}
+    }
+
+    permScreen.style.display = 'none';
+  }
+
+  allowBtn.addEventListener('click', () => startCamera());
+
+  // Auto-start if permission already granted
+  navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+    .then(s => { s.getTracks().forEach(t => t.stop()); startCamera(); })
+    .catch(() => {}); // Show permission screen
+
+  // Flip camera
+  flipBtn.addEventListener('click', () => {
+    facingMode = facingMode === 'environment' ? 'user' : 'environment';
+    startCamera();
+  });
+
+  // Toggle torch/flash
+  torchBtn.addEventListener('click', async () => {
+    if (!stream) return;
+    const track = stream.getVideoTracks()[0];
+    torchOn = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+      torchBtn.classList.toggle('on', torchOn);
+    } catch (_) {
+      torchOn = false;
+      torchBtn.classList.remove('on');
+    }
+  });
+
+  // Grid toggle
+  gridToggle.addEventListener('click', () => {
+    gridVisible = !gridVisible;
+    grid.classList.toggle('visible', gridVisible);
+    gridToggle.classList.toggle('on', gridVisible);
+  });
+
+  // Tap to focus
+  video.addEventListener('click', async (e) => {
+    const rect = video.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    // Show focus ring
+    focusRing.style.left = x + 'px';
+    focusRing.style.top = y + 'px';
+    focusRing.style.display = 'block';
+    focusRing.style.animation = 'none';
+    focusRing.offsetHeight; // reflow
+    focusRing.style.animation = '';
+    setTimeout(() => { focusRing.style.display = 'none'; }, 1200);
+
+    if (!stream) return;
+    const track = stream.getVideoTracks()[0];
+    const normX = x / rect.width;
+    const normY = y / rect.height;
+    try {
+      await track.applyConstraints({
+        advanced: [{
+          pointsOfInterest: [{ x: normX, y: normY }],
+          focusMode: 'single-shot'
+        }]
+      });
+    } catch (_) {}
+  });
+
+  // Capture photo using ImageCapture API (best quality, bypasses some processing)
+  async function capturePhoto() {
+    if (!stream) return;
+
+    const track = stream.getVideoTracks()[0];
+
+    // Flash visual
+    flashOverlay.classList.add('active');
+    setTimeout(() => flashOverlay.classList.remove('active'), 120);
+
+    let blob = null;
+
+    // Try ImageCapture first — better quality on modern browsers
+    if (typeof ImageCapture !== 'undefined') {
+      try {
+        const imageCapture = new ImageCapture(track);
+        const settings = track.getSettings();
+        blob = await imageCapture.takePhoto({
+          imageWidth: settings.width || 4032,
+          imageHeight: settings.height || 3024,
+          redEyeReduction: false,
+          fillLightMode: 'off'
+        });
+      } catch (_) { blob = null; }
+    }
+
+    // Fallback: draw video frame to canvas
+    if (!blob) {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      canvas.width = w;
+      canvas.height = h;
+
+      // If front camera, flip horizontally to match preview
+      if (facingMode === 'user') {
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, -w, 0, w, h);
+        ctx.restore();
+      } else {
+        ctx.drawImage(video, 0, 0, w, h);
+      }
+
+      blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 1.0));
+    }
+
+    if (!blob) return;
+
+    const url = URL.createObjectURL(blob);
+    lastPhoto = url;
+
+    // Update thumbnail
+    galleryThumb.innerHTML = '';
+    const img = document.createElement('img');
+    img.src = url;
+    galleryThumb.appendChild(img);
+
+    // Auto-save to camera roll via link click
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rawcam_${Date.now()}.jpg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  shutterBtn.addEventListener('click', capturePhoto);
+
+  // Gallery thumb: open last photo
+  galleryThumb.addEventListener('click', () => {
+    if (lastPhoto) window.open(lastPhoto, '_blank');
+  });
+
+  // Prevent screen sleep (Wake Lock API)
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) {
+        await navigator.wakeLock.request('screen');
+      }
+    } catch (_) {}
+  }
+  requestWakeLock();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+</script>
+</body>
+</html>
